@@ -12,6 +12,7 @@ public class PreparedFeature {
           activity.shutdown.feature.Impl.class,
           activity.standalone.feature.Impl.class,
           child_workflow.result.feature.Impl.class,
+          child_workflow.cancel_wait_requested.feature.Impl.class,
           child_workflow.signal.feature.Impl.class,
           client.http_proxy.feature.Impl.class,
           client.http_proxy_auth.feature.Impl.class,
