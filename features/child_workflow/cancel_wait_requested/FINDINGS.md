@@ -25,10 +25,13 @@ layer causes the behavior.
 The validator's Lean proof makes acknowledgement-time resolution conditional
 on the `ChildWorkflowCancelOnRequest` compatibility flag: live Core can record
 the flag when SDK metadata is writable, while replay reads the flag from
-history. The Rust Core source bundled with Python 1.37.0 does not show this
-acknowledgement routing. Before treating these results as a regression in the
-proved Core revision, check each SDK's bundled Core revision and the recorded
-SDK metadata. The observed behavior may be version skew or an API contract gap.
+history. A captured failing Python 1.37.0 parent history has 18 events. Its
+`ExternalWorkflowExecutionCancelRequested` is event 15 and the next
+`WorkflowTaskCompleted` is event 18. The recorded SDK metadata contains Core
+flags `[2, 3, 4, 1]`, with no flag 6 (`ChildWorkflowCancelOnRequest`). This
+supports the older-Core explanation for that run; it is not a counterexample
+to the conditional proof for the validator's pinned Core revision. The exact
+recorded flags for the TypeScript and .NET runs have not been checked.
 
 This is distinct from [sdk-rust #1768](https://github.com/temporalio/sdk-rust/issues/1768)
 and its proposed [fix #1773](https://github.com/temporalio/sdk-rust/pull/1773).
