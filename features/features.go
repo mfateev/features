@@ -2,6 +2,7 @@ package features
 
 import (
 	activity_basic_no_workflow_timeout "github.com/temporalio/features/features/activity/basic_no_workflow_timeout"
+	activity_cancel_concurrent_policies "github.com/temporalio/features/features/activity/cancel_concurrent_policies"
 	activity_cancel_try_cancel "github.com/temporalio/features/features/activity/cancel_try_cancel"
 	activity_retry_on_error "github.com/temporalio/features/features/activity/retry_on_error"
 	activity_shutdown "github.com/temporalio/features/features/activity/shutdown"
@@ -101,6 +102,7 @@ func init() {
 	// Please keep list in alphabetical order
 	harness.MustRegisterFeatures(
 		activity_basic_no_workflow_timeout.Feature,
+		activity_cancel_concurrent_policies.Feature,
 		activity_cancel_try_cancel.Feature,
 		activity_retry_on_error.Feature,
 		activity_shutdown.Feature,

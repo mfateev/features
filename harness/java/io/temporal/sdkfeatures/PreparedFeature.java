@@ -8,6 +8,7 @@ public class PreparedFeature {
       PreparedFeature.prepareFeatures(
           activity.basic_no_workflow_timeout.feature.Impl.class,
           activity.retry_on_error.feature.Impl.class,
+          activity.cancel_concurrent_policies.feature.Impl.class,
           activity.cancel_try_cancel.feature.Impl.class,
           activity.shutdown.feature.Impl.class,
           activity.standalone.feature.Impl.class,
