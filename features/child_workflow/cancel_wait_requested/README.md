@@ -1,5 +1,13 @@
 # Child Workflow cancellation waits for the request acknowledgement
 
+Java runs this check. The Python, TypeScript, and .NET implementations are
+temporarily named `feature.<language>.disabled`, so the runner does not discover
+them. Their bundled Rust Core revisions do not include the acknowledgement-time
+resolution fix, which exists in [sdk-rust commit ee74fc8](https://github.com/temporalio/sdk-rust/commit/ee74fc83b676941e7a56de734f5b53da42068cd7)
+but has not reached `sdk-rust` main. Rename each file back to
+`feature.<language>` after validating an SDK build that includes the fix.
+See [FINDINGS.md](FINDINGS.md) for the observed results.
+
 The parent starts a Child Workflow with `WAIT_CANCELLATION_REQUESTED`, waits for
 the Child to start, then cancels it. The Child receives the cancellation request
 but remains open until explicitly released. The parent's child future must
