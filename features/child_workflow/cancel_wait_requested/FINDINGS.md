@@ -22,6 +22,16 @@ suggests that these SDK versions wait for Child closure in a mode intended to
 wait for cancellation request acknowledgement. It does not establish which
 layer causes the behavior.
 
+This is distinct from [sdk-rust #1768](https://github.com/temporalio/sdk-rust/issues/1768)
+and its proposed [fix #1773](https://github.com/temporalio/sdk-rust/pull/1773).
+That issue requires the Child to continue-as-new: Core pins the cancellation
+request to the first run ID, so the current Child run never records
+`WorkflowExecutionCancelRequested`. This feature does not continue-as-new, and
+its Child history does record that event. The request reached the Child; the
+observed gap is the parent's result resolution after acknowledgement. Both
+issues exercise the Rust Core child cancellation machinery, but changing the
+cancel command's run ID alone would not address this scenario.
+
 Reproduce with `go run . run --lang <java|py|ts|cs>
 child_workflow/cancel_wait_requested` from the repository root. Each run starts
 its own Temporal dev server. Go is not included because its public Child
