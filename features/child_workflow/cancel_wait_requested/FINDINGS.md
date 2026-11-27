@@ -22,6 +22,14 @@ suggests that these SDK versions wait for Child closure in a mode intended to
 wait for cancellation request acknowledgement. It does not establish which
 layer causes the behavior.
 
+The validator's Lean proof makes acknowledgement-time resolution conditional
+on the `ChildWorkflowCancelOnRequest` compatibility flag: live Core can record
+the flag when SDK metadata is writable, while replay reads the flag from
+history. The Rust Core source bundled with Python 1.37.0 does not show this
+acknowledgement routing. Before treating these results as a regression in the
+proved Core revision, check each SDK's bundled Core revision and the recorded
+SDK metadata. The observed behavior may be version skew or an API contract gap.
+
 This is distinct from [sdk-rust #1768](https://github.com/temporalio/sdk-rust/issues/1768)
 and its proposed [fix #1773](https://github.com/temporalio/sdk-rust/pull/1773).
 That issue requires the Child to continue-as-new: Core pins the cancellation
