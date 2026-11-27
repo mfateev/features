@@ -1,0 +1,168 @@
+package local_activity.cancel_failing;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.temporal.activity.ActivityInterface;
+import io.temporal.activity.ActivityMethod;
+import io.temporal.activity.LocalActivityOptions;
+import io.temporal.client.WorkflowOptions;
+import io.temporal.common.RetryOptions;
+import io.temporal.failure.ActivityFailure;
+import io.temporal.failure.ApplicationFailure;
+import io.temporal.failure.CanceledFailure;
+import io.temporal.sdkfeatures.Feature;
+import io.temporal.sdkfeatures.Run;
+import io.temporal.sdkfeatures.Runner;
+import io.temporal.sdkfeatures.SimpleWorkflow;
+import io.temporal.worker.Worker;
+import io.temporal.workflow.Async;
+import io.temporal.workflow.CancellationScope;
+import io.temporal.workflow.Promise;
+import io.temporal.workflow.SignalMethod;
+import io.temporal.workflow.Workflow;
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public interface feature extends Feature, SimpleWorkflow {
+  @SignalMethod
+  void cancelPersistent();
+
+  @ActivityInterface
+  interface Activities {
+    @ActivityMethod
+    void failing(String mode);
+
+    @ActivityMethod
+    void control();
+  }
+
+  class Impl implements feature {
+    private static final AtomicInteger LOCAL_ATTEMPTS = new AtomicInteger();
+    private static final AtomicInteger PERSISTENT_ATTEMPTS = new AtomicInteger();
+    private boolean cancelPersistent;
+
+    @Override
+    public void prepareWorker(Worker worker) {
+      worker.registerActivitiesImplementations(new ActivitiesImpl());
+    }
+
+    @Override
+    public void workflow() {
+      var local = Workflow.newLocalActivityStub(
+          Activities.class,
+          options(Duration.ofSeconds(1), Duration.ofSeconds(10)));
+      var localPromise = new java.util.concurrent.atomic.AtomicReference<Promise<Void>>();
+      var localScope = Workflow.newCancellationScope(
+          () -> localPromise.set(Async.procedure(local::failing, "local")));
+      localScope.run();
+
+      var control = Workflow.newLocalActivityStub(
+          Activities.class,
+          LocalActivityOptions.newBuilder()
+              .setStartToCloseTimeout(Duration.ofSeconds(5))
+              .setRetryOptions(RetryOptions.newBuilder().setMaximumAttempts(1).build())
+              .build());
+      control.control();
+      localScope.cancel();
+      expectCanceled(localPromise.get());
+
+      var persistent = Workflow.newLocalActivityStub(
+          Activities.class,
+          options(Duration.ofSeconds(5), Duration.ofSeconds(1)));
+      var persistentPromise = new java.util.concurrent.atomic.AtomicReference<Promise<Void>>();
+      var persistentScope = Workflow.newCancellationScope(
+          () -> persistentPromise.set(Async.procedure(persistent::failing, "persistent")));
+      persistentScope.run();
+      Workflow.await(() -> cancelPersistent);
+      persistentScope.cancel();
+      expectCanceled(persistentPromise.get());
+    }
+
+    private static LocalActivityOptions options(Duration retry, Duration threshold) {
+      return LocalActivityOptions.newBuilder()
+          .setStartToCloseTimeout(Duration.ofSeconds(5))
+          .setScheduleToCloseTimeout(Duration.ofSeconds(30))
+          .setLocalRetryThreshold(threshold)
+          .setRetryOptions(RetryOptions.newBuilder()
+              .setInitialInterval(retry)
+              .setBackoffCoefficient(1)
+              .setMaximumAttempts(3)
+              .build())
+          .build();
+    }
+
+    private static void expectCanceled(Promise<Void> result) {
+      try {
+        result.get();
+        throw ApplicationFailure.newFailure("local Activity completed after cancellation", "NotCanceled");
+      } catch (ActivityFailure e) {
+        if (!(e.getCause() instanceof CanceledFailure)) {
+          throw e;
+        }
+      } catch (CanceledFailure expected) {
+        // Some SDK versions report cancellation without an ActivityFailure wrapper.
+      }
+    }
+
+    @Override
+    public void cancelPersistent() {
+      cancelPersistent = true;
+    }
+
+    @Override
+    public Run execute(Runner runner) throws Exception {
+      LOCAL_ATTEMPTS.set(0);
+      PERSISTENT_ATTEMPTS.set(0);
+      var run = runner.executeSingleWorkflow(WorkflowOptions.newBuilder()
+          .setTaskQueue(runner.config.taskQueue)
+          .setWorkflowExecutionTimeout(Duration.ofMinutes(1))
+          .setWorkflowTaskTimeout(Duration.ofSeconds(2))
+          .build());
+      runner.waitForEvent(run, e -> e.hasTimerStartedEventAttributes(), Duration.ofSeconds(20));
+      runner.client.newWorkflowStub(feature.class, run.execution.getWorkflowId()).cancelPersistent();
+      return run;
+    }
+
+    @Override
+    public void checkResult(Runner runner, Run run) throws Exception {
+      runner.waitForRunResult(run);
+      assertEquals(1, LOCAL_ATTEMPTS.get(), "cancelled local backoff retried");
+      assertEquals(1, PERSISTENT_ATTEMPTS.get(), "cancelled persistent backoff retried");
+      var events = runner.getWorkflowHistory(run).getEventsList();
+      assertTrue(events.stream().filter(e -> e.hasMarkerRecordedEventAttributes()
+          && e.getMarkerRecordedEventAttributes().getMarkerName().equals("LocalActivity")).count() >= 2);
+      assertEquals(1, events.stream().filter(e -> e.hasTimerCanceledEventAttributes()).count());
+    }
+
+    static class ActivitiesImpl implements Activities {
+      @Override
+      public void failing(String mode) {
+        (mode.equals("local") ? LOCAL_ATTEMPTS : PERSISTENT_ATTEMPTS).incrementAndGet();
+        throw ApplicationFailure.newFailure("retryable failure", "Retryable");
+      }
+
+      @Override
+      public void control() {
+        long deadline = System.nanoTime() + Duration.ofSeconds(3).toNanos();
+        while (LOCAL_ATTEMPTS.get() == 0 && System.nanoTime() < deadline) {
+          try {
+            Thread.sleep(10);
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException(e);
+          }
+        }
+        if (LOCAL_ATTEMPTS.get() == 0) {
+          throw new IllegalStateException("first local attempt did not run");
+        }
+        try {
+          Thread.sleep(250);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          throw new RuntimeException(e);
+        }
+      }
+    }
+  }
+}
